@@ -1,0 +1,53 @@
+name: CD
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Connexion à GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Backend sur GHCR
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/backend:latest
+            ghcr.io/${{ github.repository }}/backend:${{ github.sha }}
+
+      - name: Build & Push Frontend sur GHCR
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/frontend:latest
+            ghcr.io/${{ github.repository }}/frontend:${{ github.sha }}
+
+      - name: Déploiement staging Kubernetes
+        if: ${{ secrets.KUBECONFIG != '' }}
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          echo "$KUBECONFIG_B64" | base64 -d > kubeconfig.yaml
+          export KUBECONFIG="$(pwd)/kubeconfig.yaml"
+          chmod +x scripts/deploy.sh scripts/smoke-test.sh
+          ./scripts/deploy.sh
+          if [ -n "${{ vars.STAGING_URL }}" ]; then
+            ./scripts/smoke-test.sh "${{ vars.STAGING_URL }}"
+          fi

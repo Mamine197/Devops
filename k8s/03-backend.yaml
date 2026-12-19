@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: teampilot-backend
+  namespace: teampilot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: teampilot-backend
+  template:
+    metadata:
+      labels:
+        app: teampilot-backend
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/iir26-s1/devops-2026-g2-projet-group-2/backend:latest
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: teampilot-config
+            - secretRef:
+                name: teampilot-secrets
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "384Mi"
+            limits:
+              cpu: "800m"
+              memory: "768Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: teampilot
+spec:
+  selector:
+    app: teampilot-backend
+  ports:
+    - port: 8080
+      targetPort: 8080
