@@ -25,11 +25,15 @@ jobs:
       - name: Build, tests et couverture JaCoCo
         run: mvn -B -f backend/pom.xml verify
       - name: Analyse SonarQube (si configurée)
-        if: ${{ vars.SONAR_HOST_URL != '' && secrets.SONAR_TOKEN != '' }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
-        run: mvn -B -f backend/pom.xml sonar:sonar -Dsonar.qualitygate.wait=true
+        run: |
+          if [ -n "${SONAR_HOST_URL:-}" ] && [ -n "${SONAR_TOKEN:-}" ]; then
+            mvn -B -f backend/pom.xml sonar:sonar -Dsonar.qualitygate.wait=true
+          else
+            echo "SonarQube non configuré (SONAR_HOST_URL ou SONAR_TOKEN manquant) : étape ignorée."
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
