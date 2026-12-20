@@ -39,15 +39,19 @@ jobs:
             ghcr.io/${{ github.repository }}/frontend:${{ github.sha }}
 
       - name: Déploiement staging Kubernetes
-        if: ${{ secrets.KUBECONFIG != '' }}
         env:
           KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
+          STAGING_URL: ${{ vars.STAGING_URL }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          echo "$KUBECONFIG_B64" | base64 -d > kubeconfig.yaml
-          export KUBECONFIG="$(pwd)/kubeconfig.yaml"
-          chmod +x scripts/deploy.sh scripts/smoke-test.sh
-          ./scripts/deploy.sh
-          if [ -n "${{ vars.STAGING_URL }}" ]; then
-            ./scripts/smoke-test.sh "${{ vars.STAGING_URL }}"
+          if [ -n "${KUBECONFIG_B64:-}" ]; then
+            echo "$KUBECONFIG_B64" | base64 -d > kubeconfig.yaml
+            export KUBECONFIG="$(pwd)/kubeconfig.yaml"
+            chmod +x scripts/deploy.sh scripts/smoke-test.sh
+            ./scripts/deploy.sh
+            if [ -n "${STAGING_URL:-}" ]; then
+              ./scripts/smoke-test.sh "${STAGING_URL}"
+            fi
+          else
+            echo "KUBECONFIG non configuré : déploiement Kubernetes ignoré."
           fi
