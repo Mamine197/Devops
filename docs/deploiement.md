@@ -10,6 +10,17 @@ Voir [.env.example](../.env.example).
 - `SONAR_TOKEN` / `SONAR_HOST_URL` (optionnel si SonarCloud/SonarQube activé)
 - `KUBECONFIG` (fichier kubeconfig encodé en base64 pour le cluster K3s de staging)
 
+### Azure Pipelines (CI/CD)
+Le CI/CD est exécuté par **Azure Pipelines** ([azure-pipelines.yml](../azure-pipelines.yml)) sur un agent **self-hosted Ubuntu** (pool `"Default"`) connecté au dépôt `Mamine197/Devops` (`https://github.com/Mamine197/Devops`). Les workflows `.github/workflows/` sont conservés comme référence.
+
+Variable Group Azure DevOps `teampilot-secrets` :
+- `GHCR_USER` : identifiant GitHub utilisé pour pousser vers `ghcr.io/mamine197/devops`
+- `GHCR_TOKEN` : PAT GitHub avec le scope `write:packages` (secret)
+- `SONAR_HOST_URL` : URL de l'instance SonarQube (optionnel)
+- `SONAR_TOKEN` : token d'analyse SonarQube (secret, optionnel)
+- `STAGING_URL` : URL de l'environnement de staging pour le smoke test (à renseigner selon le cluster)
+- `KUBECONFIG_B64` : Secure File ou variable secrète (encodée en base64) si un cluster Kubernetes existe
+
 ## 2. Déploiement Docker Compose (local / repli)
 
 ```bash

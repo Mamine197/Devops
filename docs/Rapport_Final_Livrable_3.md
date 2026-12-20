@@ -2,6 +2,7 @@
 
 **Projet DevOps — Groupe G2**  
 **Dépôt GitHub :** `https://github.com/iir26-S1/devops-2026-g2-projet-group-2`  
+Dépôt de l'équipe où s'exécute le CI/CD (Azure Pipelines) : https://github.com/Mamine197/Devops  
 **Équipe :**
 - **Mohammed Amine Nabil** (Chef de projet)
 - **Jad Chakiri Charif**

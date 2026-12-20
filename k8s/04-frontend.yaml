@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: ghcr.io/iir26-s1/devops-2026-g2-projet-group-2/frontend:latest
+          image: ghcr.io/mamine197/devops/frontend:latest
           ports:
             - containerPort: 80
           livenessProbe:

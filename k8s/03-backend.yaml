@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: ghcr.io/iir26-s1/devops-2026-g2-projet-group-2/backend:latest
+          image: ghcr.io/mamine197/devops/backend:latest
           ports:
             - containerPort: 8080
           envFrom:

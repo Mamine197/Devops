@@ -14,7 +14,7 @@ Ce document relie chaque exigence du projet DevOps aux artefacts présents dans 
 - **Documentation locale** : [README.md](../README.md)
 
 ## 3. Intégration continue (CI)
-- **Pipeline GitHub Actions** : [.github/workflows/ci.yml](../.github/workflows/ci.yml) déclenché automatiquement sur `push` et `pull_request` vers `main`
+- **Pipeline Azure Pipelines (et référence GitHub Actions)** : [azure-pipelines.yml](../azure-pipelines.yml) déclenché automatiquement sur chaque `push` et sur chaque `pull_request` vers `main`, exécuté sur un agent self-hosted Ubuntu (pool `"Default"`) pour le dépôt `Mamine197/Devops` ; [.github/workflows/ci.yml](../.github/workflows/ci.yml) est conservé comme référence
 
 ## 4. Tests automatisés et qualité
 - **Tests unitaires & d'intégration backend** : `backend/src/test/java/com/teampilot/` (JUnit 5, Mockito, Spring Boot Test)
@@ -31,9 +31,20 @@ Ce document relie chaque exigence du projet DevOps aux artefacts présents dans 
 - **Terraform** : [infra/terraform/main.tf](../infra/terraform/main.tf), [variables.tf](../infra/terraform/variables.tf), [outputs.tf](../infra/terraform/outputs.tf)
 
 ## 7. Déploiement continu (CD)
-- **Pipeline CD** : [.github/workflows/cd.yml](../.github/workflows/cd.yml)
+- **Pipeline CD** : [azure-pipelines.yml](../azure-pipelines.yml) (stage `CD`, sur `main`) ; [.github/workflows/cd.yml](../.github/workflows/cd.yml) conservé comme référence
 - **Scripts de déploiement, vérification et rollback** : [scripts/deploy.sh](../scripts/deploy.sh), [scripts/smoke-test.sh](../scripts/smoke-test.sh), [scripts/rollback.sh](../scripts/rollback.sh)
 - **Documentation déploiement** : [docs/deploiement.md](deploiement.md)
+
+### Exécution CI/CD (Azure Pipelines)
+Le CI/CD est exécuté par **Azure Pipelines** (agent self-hosted Ubuntu, pool `"Default"`) sur le dépôt `Mamine197/Devops`. Les workflows `.github/workflows/` sont conservés comme référence.
+
+Variables du Variable Group Azure DevOps `teampilot-secrets` :
+- `GHCR_USER`
+- `GHCR_TOKEN` (PAT GitHub avec `write:packages`)
+- `SONAR_HOST_URL`
+- `SONAR_TOKEN`
+- `STAGING_URL`
+- `KUBECONFIG_B64` (Secure File ou variable secrète si un cluster existe)
 
 ## 8. Monitoring et logging
 - **Prometheus & Alerting** : [monitoring/prometheus.yml](../monitoring/prometheus.yml), [monitoring/alert-rules.yml](../monitoring/alert-rules.yml)
