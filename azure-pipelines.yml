@@ -1,29 +1,241 @@
-# Docker
-# Build a Docker image
-# https://docs.microsoft.com/azure/devops/pipelines/languages/docker
+# Pipeline CI/CD Azure Pipelines — TeamPilot AI
+# Exécuté sur un agent self-hosted Ubuntu (pool "Default")
+# Dépôt : https://github.com/Mamine197/Devops
 
+# Déclenchement automatique sur chaque push sur toutes les branches
 trigger:
-- Main
+  branches:
+    include:
+      - '*'
 
-resources:
-- repo: self
+# Déclenchement automatique sur chaque Pull Request vers main
+pr:
+  branches:
+    include:
+      - Main
 
+# Agent self-hosted Ubuntu (ne pas utiliser vmImage)
+pool:
+  name: Default
+
+# Variables globales et Variable Group contenant les secrets
 variables:
-  tag: '$(Build.BuildId)'
+  - group: teampilot-secrets
+  - name: IMAGE_REPO
+    value: ghcr.io/mamine197/devops
+  - name: IMAGE_TAG
+    value: $(Build.SourceVersion)
 
 stages:
-- stage: Build
-  displayName: Build image
-  jobs:
-  - job: Build
-    displayName: Build
-    pool:
-      vmImage: ubuntu-latest
-    steps:
-    - task: Docker@2
-      displayName: Build an image
-      inputs:
-        command: build
-        dockerfile: '$(Build.SourcesDirectory)/backend/Dockerfile'
-        tags: |
-          $(tag)
+  # =========================================================================
+  # STAGE 1 : INTÉGRATION CONTINUE (CI)
+  # =========================================================================
+  - stage: CI
+    displayName: 'CI — Vérifications, Tests, Qualité et Sécurité'
+    jobs:
+      # ---------------------------------------------------------------------
+      # Job 1 : Vérification de la structure minimale du dépôt
+      # ---------------------------------------------------------------------
+      - job: SkeletonCheck
+        displayName: 'Vérification de la structure du dépôt'
+        steps:
+          - checkout: self
+            clean: true
+
+          - bash: |
+              set -euo pipefail
+              for f in README.md .env.example docker-compose.yml; do
+                test -f "$f" || { echo "Fichier manquant : $f"; exit 1; }
+              done
+              echo "Structure minimale du dépôt vérifiée avec succès."
+            displayName: 'Vérifier la présence de README.md, .env.example et docker-compose.yml'
+
+      # ---------------------------------------------------------------------
+      # Job 2 : Backend, Frontend puis SonarQube dans le même workspace
+      # Garantit la présence de backend/target/classes, jacoco.xml et lcov.info
+      # avant l'exécution de sonar-scanner à la racine du dépôt.
+      # ---------------------------------------------------------------------
+      - job: BuildTestAndSonar
+        displayName: 'Backend, Frontend et SonarQube'
+        dependsOn: SkeletonCheck
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            clean: true
+
+          # --- BACKEND (Spring Boot / Maven / Java 17) ---
+          - bash: |
+              set -euo pipefail
+              mvn -B -f backend/pom.xml verify
+            displayName: 'Backend — Build, tests et couverture JaCoCo (Maven verify)'
+
+          - task: PublishTestResults@2
+            displayName: 'Backend — Publier les résultats de tests Surefire'
+            condition: always()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: 'backend/target/surefire-reports/TEST-*.xml'
+              mergeTestResults: true
+              testRunTitle: 'Backend JUnit (Surefire)'
+
+          - task: PublishCodeCoverageResults@2
+            displayName: 'Backend — Publier la couverture de code JaCoCo'
+            condition: always()
+            inputs:
+              summaryFileLocation: 'backend/target/site/jacoco/jacoco.xml'
+
+          # --- FRONTEND (Angular 18 / Node 20 / Jest) ---
+          - bash: |
+              set -euo pipefail
+              npm ci
+            workingDirectory: frontend
+            displayName: 'Frontend — Installer les dépendances (npm ci)'
+
+          - bash: |
+              set -euo pipefail
+              npm run build
+            workingDirectory: frontend
+            displayName: 'Frontend — Build Angular'
+
+          - bash: |
+              set -euo pipefail
+              npm test -- --ci
+            workingDirectory: frontend
+            displayName: 'Frontend — Tests unitaires et couverture (Jest)'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Frontend — Publier le dossier de couverture (frontend/coverage)'
+            condition: always()
+            inputs:
+              targetPath: 'frontend/coverage'
+              artifact: 'frontend-coverage'
+              publishLocation: 'pipeline'
+
+          # --- SONARQUBE (CLI sonar-scanner à la racine, lit sonar-project.properties) ---
+          - bash: |
+              set -euo pipefail
+              # Vérifie que SONAR_HOST_URL et SONAR_TOKEN sont réellement définis et résolus
+              if [[ -n "${SONAR_HOST_URL:-}" && "${SONAR_HOST_URL}" != '$'* \
+                && -n "${SONAR_TOKEN:-}" && "${SONAR_TOKEN}" != '$'* ]]; then
+                echo "Exécution de sonar-scanner avec sonar-project.properties..."
+                sonar-scanner \
+                  -Dsonar.host.url="${SONAR_HOST_URL}" \
+                  -Dsonar.token="${SONAR_TOKEN}"
+              else
+                echo "SonarQube non configuré (SONAR_HOST_URL ou SONAR_TOKEN manquant) : étape ignorée."
+              fi
+            env:
+              SONAR_HOST_URL: $(SONAR_HOST_URL)
+              SONAR_TOKEN: $(SONAR_TOKEN)
+            displayName: 'SonarQube — Analyse qualité/sécurité (si configuré)'
+
+      # ---------------------------------------------------------------------
+      # Job 3 : Build des images Docker et scan de vulnérabilités Trivy (CLI)
+      # ---------------------------------------------------------------------
+      - job: DockerAndTrivy
+        displayName: 'Build Docker et scan Trivy'
+        dependsOn: BuildTestAndSonar
+        steps:
+          - checkout: self
+            clean: true
+
+          - bash: |
+              set -euo pipefail
+              docker build -t teampilot-backend:ci ./backend
+              docker build -t teampilot-frontend:ci ./frontend
+            displayName: 'Construire les images Docker backend et frontend (CI)'
+
+          - bash: |
+              set -euo pipefail
+              echo "=== Scan Trivy : backend ==="
+              trivy image --format table --exit-code 0 --severity CRITICAL,HIGH teampilot-backend:ci
+              echo "=== Scan Trivy : frontend ==="
+              trivy image --format table --exit-code 0 --severity CRITICAL,HIGH teampilot-frontend:ci
+            continueOnError: true
+            displayName: 'Scanner les images Docker avec Trivy (non bloquant)'
+
+  # =========================================================================
+  # STAGE 2 : DÉPLOIEMENT CONTINU (CD)
+  # Exécuté uniquement sur la branche main après réussite du stage CI.
+  # =========================================================================
+  - stage: CD
+    displayName: 'CD — Publication GHCR et déploiement staging'
+    dependsOn: CI
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/Main'))
+    jobs:
+      - job: PublishAndDeploy
+        displayName: 'Push GHCR et déploiement Kubernetes'
+        steps:
+          - checkout: self
+            clean: true
+
+          # Connexion sécurisée à GHCR avec les secrets du Variable Group
+          - bash: |
+              set -euo pipefail
+              if [[ -z "${GHCR_USER:-}" || "${GHCR_USER}" == '$'* \
+                || -z "${GHCR_TOKEN:-}" || "${GHCR_TOKEN}" == '$'* ]]; then
+                echo "GHCR_USER ou GHCR_TOKEN manquant dans le Variable Group teampilot-secrets."
+                exit 1
+              fi
+              echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+            env:
+              GHCR_USER: $(GHCR_USER)
+              GHCR_TOKEN: $(GHCR_TOKEN)
+            displayName: 'Connexion au registre GHCR'
+
+          # Build et push de l'image backend (tags latest et SHA du commit)
+          - bash: |
+              set -euo pipefail
+              docker build \
+                -t "${IMAGE_REPO}/backend:latest" \
+                -t "${IMAGE_REPO}/backend:${IMAGE_TAG}" \
+                ./backend
+              docker push "${IMAGE_REPO}/backend:latest"
+              docker push "${IMAGE_REPO}/backend:${IMAGE_TAG}"
+            displayName: 'Build et push image Backend sur GHCR'
+
+          # Build et push de l'image frontend (tags latest et SHA du commit)
+          - bash: |
+              set -euo pipefail
+              docker build \
+                -t "${IMAGE_REPO}/frontend:latest" \
+                -t "${IMAGE_REPO}/frontend:${IMAGE_TAG}" \
+                ./frontend
+              docker push "${IMAGE_REPO}/frontend:latest"
+              docker push "${IMAGE_REPO}/frontend:${IMAGE_TAG}"
+            displayName: 'Build et push image Frontend sur GHCR'
+
+          # Déploiement Kubernetes uniquement si KUBECONFIG_B64 est fourni
+          - bash: |
+              set -euo pipefail
+              if [[ -n "${KUBECONFIG_B64:-}" && "${KUBECONFIG_B64}" != '$'* ]]; then
+                echo "${KUBECONFIG_B64}" | base64 -d > kubeconfig.yaml
+                export KUBECONFIG="$(pwd)/kubeconfig.yaml"
+                export IMAGE_REPO="${IMAGE_REPO}"
+                export IMAGE_TAG="${IMAGE_TAG}"
+                chmod +x scripts/deploy.sh scripts/smoke-test.sh
+                ./scripts/deploy.sh
+                if [[ -n "${STAGING_URL:-}" && "${STAGING_URL}" != '$'* ]]; then
+                  ./scripts/smoke-test.sh "${STAGING_URL}"
+                else
+                  echo "STAGING_URL non défini : smoke test ignoré."
+                fi
+              else
+                echo "KUBECONFIG_B64 non configuré : déploiement Kubernetes ignoré."
+              fi
+            env:
+              KUBECONFIG_B64: $(KUBECONFIG_B64)
+              STAGING_URL: $(STAGING_URL)
+            displayName: 'Déploiement staging Kubernetes et smoke test (si kubeconfig fourni)'
+
+          # Nettoyage systématique du fichier kubeconfig temporaire
+          - bash: |
+              rm -f kubeconfig.yaml
+            condition: always()
+            displayName: 'Nettoyer kubeconfig.yaml'
+
+          # Déconnexion systématique du registre GHCR
+          - bash: |
+              docker logout ghcr.io || true
+            condition: always()
+            displayName: 'Déconnexion du registre GHCR'
